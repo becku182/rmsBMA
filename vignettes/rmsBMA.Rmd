@@ -58,6 +58,33 @@ Finally, the `rmsBMA` package allows users to specify a rich prior structure, co
 
 The remainder of the manuscript is structured as follows. BMA provides a theoretical overview of Bayesian model averaging, with a particular focus on Bayesian estimation, prior structures, jointness measures, and Extreme Bounds Analysis. Data preparation is described in data, while model_space discusses the construction and estimation of the model space. using_bma presents an overview of the `rmsBMA` functions for performing Bayesian model averaging, computing jointness measures, and presenting the estimation results. The details of the model prior specifications are discussed in priors. Finally, sum concludes.
 
+# Package workflow
+
+The figure below shows how the package fits together. An analysis passes
+through two objects. `model_space` fits every admissible model and stores the
+results, one row per model; `bma` takes that object and averages over it under
+a chosen model prior. Everything else consumes the `bma` object.
+
+```{r workflow, echo=FALSE, out.width="100%", fig.cap="Workflow of the rmsBMA package. Dashed arrows mark internal steps that are not called directly by the user."}
+knitr::include_graphics("fig_workflow.png")
+```
+
+The separation of these two stages is deliberate, and it is what makes prior
+sensitivity analysis inexpensive. Fitting the model space is the costly part of
+the calculation, since it requires estimating every admissible model. Changing
+the expected model size, switching between the binomial and binomial-beta model
+priors, or introducing a dilution prior changes only how the already fitted
+models are weighted. The `bma` function can therefore be called repeatedly on
+the same `model_space` object at the cost of a matrix operation rather than a
+full re-estimation, which is what the section on model priors relies on
+throughout.
+
+The functions shown to the left of the figure are exported but are not part of
+the usual workflow: `model_space` calls the estimators internally, and `bma`
+calls `group_dilution`, `plus_pmp_from_pmp` and `eba` while assembling its
+output. The extreme bounds, for instance, are returned as the third element of
+the `bma` object rather than obtained by calling `eba` directly.
+
 # Bayesian model averaging: A theoretical overview
 This section outlines the main theoretical foundations of the package. setup presents the model setup, $g$-regression, and the calculation of the marginal likelihood. The principal BMA statistics are described in bma. Subsections g_prior, model_prior, and dilution_prior discuss the $g$-prior, model prior, and dilution prior specifications. Jointness measures are examined in joint. Finally, eba introduces Extreme Bounds Analysis.
 
