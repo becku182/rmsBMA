@@ -1,13 +1,16 @@
 # =============================================================================
-# rmsBMA 0.2.0 -- pre-submission checks
+# rmsBMA 0.3.0 -- pre-submission checks
 #
 # Run these in order. Steps 1-5 are local and take a few minutes. Steps 6-8
 # submit to remote check machines and return results by e-mail, so start them
 # early and read the mail before step 9.
 #
 # IMPORTANT: start from a fresh R session (Session > Restart R, or Cmd+Shift+F10
-# in RStudio). A stale lazy-load database from 0.1.2 will make a perfectly good
+# in RStudio). A stale lazy-load database from an older version will make a perfectly good
 # package look broken.
+#
+# 0.3.0: rhub_setup() is already done and its workflow is in .github/, so
+# step 8 can be run directly.
 # =============================================================================
 
 pkg <- "~/Programming/rmsBMA"
@@ -20,7 +23,7 @@ install.packages(c("devtools", "rhub", "urlchecker", "spelling", "revdepcheck"))
 # -----------------------------------------------------------------------------
 # 1. Regenerate documentation, then check that nothing changed unexpectedly
 # -----------------------------------------------------------------------------
-# You have roxygen2 8.1.0; the man/ files in the repo were written with it.
+# You have roxygen2 8.1.1; the man/ files in the repo were written with it.
 # If document() produces a diff, inspect it before going further.
 
 devtools::document(pkg)
@@ -38,16 +41,24 @@ devtools::document(pkg)
 devtools::install(pkg, build_vignettes = TRUE, force = TRUE)
 devtools::test(pkg)
 
-# Sanity-check the two things that changed most:
+# Sanity-check what changed in 0.3.0:
 library(rmsBMA)
-data(modelSpace)
-print(modelSpace)                       # new print method, 6-element object
-b <- bma(modelSpace)
-summary(b)
-coef(b)
-coef(b, prior = "random", conditional = TRUE)
-model_sizes(b, type = "histogram")
-model_pmp(b, top = 10, type = "histogram")
+data(Trade_data)
+ms5 <- model_space(Trade_data, M = 5)
+b5  <- bma(ms5)
+b5[[4]]                                  # prior model size now below EMS = 8.5
+best_models(b5, best = 1)[[1]]           # used to fail with best = 1
+model_sizes(b5, type = "histogram")      # panel titles now show M = 5
+set.seed(1)
+m1 <- model_space(Trade_data, M = 5, mc3 = TRUE, draws = 20000, burn = 5000)
+m2 <- model_space(Trade_data, M = 5, mc3 = TRUE, draws = 20000, burn = 5000,
+                  start = "random")      # new: starting model
+m3 <- model_space(Trade_data, M = 5, mc3 = TRUE, draws = 20000, burn = 5000,
+                  swap = 0)              # new: swap = 0 is the 0.2.0 sampler
+m2[[6]]$start                            # the model chain 2 started from
+round(cbind(exact = bma(ms5)[[1]][-1, "PIP"],
+            mixed = bma(m1)[[1]][-1, "PIP"],
+            single_flip = bma(m3)[[1]][-1, "PIP"]), 3)
 
 
 # -----------------------------------------------------------------------------
@@ -68,7 +79,7 @@ devtools::check(
 # Equivalent from a terminal, if you prefer to see the raw log:
 #   cd ~/Programming
 #   R CMD build rmsBMA
-#   R CMD check --as-cran rmsBMA_0.2.0.tar.gz
+#   R CMD check --as-cran rmsBMA_0.3.0.tar.gz
 #   cat rmsBMA.Rcheck/00check.log
 
 
@@ -154,9 +165,9 @@ tools::package_dependencies("rmsBMA", reverse = TRUE,
 # -----------------------------------------------------------------------------
 # 10. Update cran-comments.md, then submit
 # -----------------------------------------------------------------------------
-# cran-comments.md currently asserts "0 errors | 0 warnings | 0 notes".
-# Replace that with what the runs above actually produced, listing each
-# platform. If the JSTOR DOI came back 403, say so there.
+# cran-comments.md has TODO markers for the R versions and the result line.
+# Fill them in with what the runs above actually produced, and remove the
+# TODO comment. If the JSTOR DOI came back 403, say so there.
 
 file.edit(file.path(pkg, "cran-comments.md"))
 

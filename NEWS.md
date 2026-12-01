@@ -6,10 +6,10 @@
   exchange one included regressor for one excluded regressor instead of adding
   or deleting a single regressor (default 0.5). A pure single-flip random walk
   mixes badly in a reduced model space, because a model that already holds `M`
-  regressors can only be shrunk, so travelling from one model of size `M` to
+  regressors can only be shrunk, so traveling from one model of size `M` to
   another requires first accepting a smaller and usually much worse model.
   Swap moves are symmetric and so need no Hastings correction; single flips
-  keep the neighbourhood correction the bound requires, together with the
+  keep the neighborhood correction the bound requires, together with the
   ratio of the mixture weights, which differ only at the null and saturated
   models where no swap is possible. On `Trade_data` with `M = 5` and 50,000
   draws the largest deviation of a posterior inclusion probability from its
@@ -17,7 +17,7 @@
   single-flip sampler.
 
 * `model_space(mc3 = TRUE)` gains `start`, the model the chain begins from:
-  `"null"` (the default and the previous behaviour), `"random"`, `"full"`, a
+  `"null"` (the default and the previous behavior), `"random"`, `"full"`, a
   vector of regressor indices, or a 0/1 inclusion vector. Running several
   chains from different starting models is the standard check that the
   reported posterior does not depend on where the chain began. The starting
@@ -34,9 +34,9 @@
 
 * The "Prior model size" column of the model size table returned by `bma()`
   reported the nominal expected model size `EMS` even when `M < K`. The model
-  prior is renormalised over the admissible models only, so for a reduced
+  prior is renormalized over the admissible models only, so for a reduced
   space its mean is smaller than `EMS`, and the figure drawn by
-  `model_sizes()` already showed the renormalised prior. The column now
+  `model_sizes()` already showed the renormalized prior. The column now
   reports the prior mean model size actually implied by the prior in use. For
   a full space with no dilution the value is unchanged, and equals `EMS`.
 

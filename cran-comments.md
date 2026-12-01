@@ -1,74 +1,41 @@
 ## Submission
 
-This is a feature and maintenance release. It resolves both issues reported by
-the CRAN check machines for version 0.1.2.
+This is a feature and bug-fix release, about three months after 0.2.0.
 
 ## Test environments
 
-* local: macOS 15.7.4, R 4.4.1, aarch64-apple-darwin20
-* win-builder: R-devel (2026-09-04 r90492 ucrt), 1 NOTE
-* win-builder: R 4.6.1 (2026-06-24 ucrt), 1 NOTE
+* local: macOS 27.2.1, R 4.6.1 (2026-06-24), aarch64-apple-darwin23:
+  0 errors | 0 warnings | 1 note (`Skipping checking math rendering: package
+  'V8' unavailable`, a local tooling note that does not concern the package)
+* win-builder: R-devel (2026-11-17 r90926 ucrt), Windows Server 2022 x64:
+  Status: OK (0 errors | 0 warnings | 0 notes)
+* win-builder: R-release 4.6.2 (2026-10-29 ucrt), Windows Server 2022 x64:
+  Status: OK (0 errors | 0 warnings | 0 notes)
 
 ## R CMD check results
 
-win-builder, R-devel and R 4.6.1: 0 errors | 0 warnings | 1 note on each.
-Both report the same note:
-
-* `Possibly misspelled words in DESCRIPTION: Madigan (18:45)`. This is the
-  surname of the first author of Madigan and York (1995), the paper the MC^3
-  sampler implements. It is spelled correctly.
-
-Local check on macOS: 0 errors | 0 warnings | 2 notes. Neither appeared on
-win-builder.
-
-* `checking for future file timestamps ... NOTE -- unable to verify current
-  time`. The check machine could not reach the time server. Not reproducible
-  with network access.
-
-* `checking HTML version of manual ... NOTE`. The `tidy` binary shipped with
-  macOS predates HTML5 and does not recognise the `<main>` element that R's own
-  `Rd2HTML` emits. The same four complaints (`<main>`, `<link>` type attribute,
-  `<script>` onload attribute, `<table>` summary attribute) are produced for
-  every Rd file in the package and originate in R's HTML template rather than in
-  the package. Two data help files also contain en dashes in year and page
-  ranges, which that version of `tidy` misreads as Latin-1. The file encoding is
-  declared as UTF-8 and `checking Rd files` passes. Not reproduced on a machine
-  with a current `tidy`.
-
-## Previous check issues addressed
-
-* **Rd files without \usage** (NOTE on r-devel-linux-x86_64-debian-clang and
-  r-devel-linux-x86_64-debian-gcc). Four files carried a
-  `utils::globalVariables()` call between the roxygen block and the function it
-  documented, so the block was attached to that call rather than to the
-  function and no \usage could be derived. The declarations are now
-  consolidated in `R/globals.R`, and `coef_hist.Rd`, `model_pmp.Rd`,
-  `model_sizes.Rd` and `posterior_dens.Rd` all carry \usage sections.
-
-* **Test failure on the BLIS BLAS machine** (ERROR in
-  `test-fast_ols_const.R`). With a constant dependent variable the fit is
-  exact, so the residual sum of squares is zero in exact arithmetic and the log
-  marginal likelihood is Inf. Whether the BLAS returned exactly zero or a
-  rounding-level residual decided whether the result was Inf or a large finite
-  number. Every estimator now snaps a rounding-level sum of squares to zero, so
-  the degenerate case behaves identically on any BLAS. The tolerance scales with
-  the data and cannot affect a genuine fit. The same guard also removes a
-  cancellation in the g-prior estimators that could make a sum of squares
-  slightly negative and send log() to NaN. Verified by running the test suite
-  against BLIS as well as the reference BLAS.
+0 errors | 0 warnings | 0 notes on win-builder (R-devel and R-release). The
+single local note concerns the optional `V8` package on the test machine, not
+the package itself.
 
 ## Changes in this version
 
-* MC^3 model-space sampling (`model_space(mc3 = TRUE)`), for full and reduced
-  model spaces, with chain diagnostics and convergence warnings. Extreme Bounds
-  Analysis is withheld for a sampled model space, since a sampler does not
-  visit the extremes.
-* `print`, `summary` and `coef` methods for the `model_space` and `bma`
-  objects.
-* A `type` argument on `model_sizes()` and `model_pmp()` selecting between the
-  existing line display and a histogram.
+* `model_space(mc3 = TRUE)` gains `swap`: a proportion of proposals exchange
+  one included regressor for one excluded regressor. Swaps are symmetric and
+  let the sampler move between models of the maximum size directly, which it
+  previously could not do in a reduced model space. `swap = 0` reproduces the
+  0.2.0 sampler exactly.
+* `model_space(mc3 = TRUE)` gains `start`, the model the chain starts from,
+  so independent chains can be compared.
+* Bug fixes: `best_models(best = 1)` failed; `bma()` failed on a model space
+  containing a single model; the prior model size reported by `bma()` for a
+  reduced model space did not match the renormalized prior actually used.
+* The vignette's internal cross-references, lost in an earlier conversion,
+  are restored.
+* `DESCRIPTION` now carries `URL` and `BugReports`.
 
-Results obtained from an enumerated model space are unchanged from 0.1.2.
+Results from an enumerated model space are unchanged from 0.2.0, apart from
+the corrected prior model size for a reduced space.
 
 ## Downstream dependencies
 

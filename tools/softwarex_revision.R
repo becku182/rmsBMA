@@ -10,15 +10,21 @@
 ## given by OUT below. Running everything takes about an hour on one core,
 ## the repeated simulations of Section 5 accounting for most of it.
 ##
-## Section 1  M-sensitivity, real data and K > n simulation   -> Tables S1, S2
-## Section 2  MC^3 on the full space, chains and lengths      -> Table  S3
-## Section 3  MC^3 inside the reduced space; Hastings; swap   -> Tables S4-S7
-## Section 4  Group dilution: identity check and example      -> Tables S8, S9
-## Section 5  Repeated simulations and PIP calibration        -> Tables S10-S12
-## Section 6  Comparison with BMS; bound vs expected size     -> Tables S13, S14
-## Section 7  Scaling of enumeration and of MC^3              -> Tables S15, S16
-## Section 8  Real-data validation by subsampling             -> Table  S17
-## Section 9  Figures 2 and 3 of the article
+## Section 1   M-sensitivity: timings, PIPs, posterior means, boundary mass
+## Section 2   MC^3 on the full space, chains and lengths
+## Section 3   MC^3 inside the reduced space; Hastings correction
+## Section 3b  Burn-in sensitivity
+## Section 3c  Swap moves against the single-flip kernel
+## Section 4   Group dilution: identity check, example, group definitions
+## Section 5   Repeated simulations, calibration, noise levels
+## Section 6   Comparison with BMS; bound vs expected model size
+## Section 7   Scaling of enumeration and of MC^3
+## Section 8   Comparison with a full-sample BMA reference by subsampling
+##             (main analysis: uninformative regressors dropped; alternative:
+##             affected subsamples redrawn)
+## Section 9   Figures 2 and 3 of the article
+##
+## Table numbers are those of the supplementary material.
 ##
 ## Krzysztof Beck, 2026. MIT licence, as the package.
 ## ---------------------------------------------------------------------------
@@ -46,8 +52,9 @@ auc <- function(score, lab) {
   (sum(r[lab]) - n1 * (n1 + 1) / 2) / (n1 * n0)
 }
 
+
 ## ===========================================================================
-## Section 1. Sensitivity to the bound M                       (Tables S1, S2)
+## Section 1. Sensitivity to the bound M: timings and PIPs
 ## ===========================================================================
 data(Trade_data)
 Ms <- c(2,3,4,5,6,7,8,9,11,13,15,17)
@@ -65,7 +72,45 @@ for (M in Ms) {
 cat("A1 done\n")
 
 ## ===========================================================================
-## Section 2. MC^3 on the full model space                         (Table S3)
+## Section 1b. Sensitivity to the bound M: posterior means and boundary mass
+## ===========================================================================
+data(Trade_data)
+## Model-averaged coefficients across M (Trade_data), standardized by the
+## full-space posterior standard deviation; and the boundary mass P(r = M).
+Ms <- c(2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 15, 17)
+B <- lapply(Ms, function(M) bma(model_space(Trade_data, M = M), round = 15))
+names(B) <- Ms
+full <- B[["17"]][[1]][-1, ]; rob <- full[, "PIP"] > 0.9
+L1 <- do.call(rbind, lapply(Ms, function(M) {
+  t <- B[[as.character(M)]][[1]][-1, ]
+  z <- abs(t[, "PM"] - full[, "PM"]) / full[, "PSD"]
+  data.frame(M = M, p_bound = B[[as.character(M)]][[13]][M + 1, 3],
+    post_size = B[[as.character(M)]][[4]][1, 2],
+    rho = cor(t[, "PIP"], full[, "PIP"], method = "spearman"),
+    max_dpip = max(abs(t[, "PIP"] - full[, "PIP"])),
+    max_zpm = max(z), which_zpm = names(which.max(z)),
+    max_zpm_robust = max(z[rob]),
+    sign_agree = mean(sign(t[, "PM"]) == sign(full[, "PM"])))
+}))
+print(L1, row.names = FALSE, digits = 3)
+cat("robust regressors:", paste(rownames(full)[rob], collapse = ", "), "\n")
+
+## The K > n simulation: posterior means of the four signals across M
+dat <- sim_hd()
+L2 <- do.call(rbind, lapply(2:5, function(M) {
+  b <- bma(model_space(dat, M = M, g = "UIP"), EMS = 3)
+  t <- b[[1]][-1, ]
+  data.frame(M = M, p_bound = b[[13]][M + 1, 3],
+    PM1 = t[1, "PM"], PM2 = t[2, "PM"], PM3 = t[3, "PM"], PM4 = t[4, "PM"],
+    PMcon4 = t[4, "PMcon"], max_abs_PM_noise = max(abs(t[5:30, "PM"])))
+}))
+print(L2, row.names = FALSE, digits = 3)
+saveRDS(list(trade = L1, sim = L2, robust = rownames(full)[rob]),
+        file.path(OUT, "L_pm.rds"))
+cat("L done\n")
+
+## ===========================================================================
+## Section 2. MC^3 on the full model space
 ## ===========================================================================
 data(Trade_data)
 
@@ -117,7 +162,7 @@ saveRDS(agg, file.path(OUT, "B_between_chain.rds"))
 cat("B done\n")
 
 ## ===========================================================================
-## Section 3. MC^3 inside the reduced space; Hastings correction (Tables S4, S5)
+## Section 3. MC^3 inside the reduced space; Hastings correction
 ## ===========================================================================
 data(Trade_data)
 K <- 17; M <- 5
@@ -219,7 +264,47 @@ saveRDS(H, file.path(OUT, "C_hastings.rds"))
 cat("C done\n")
 
 ## ===========================================================================
-## Section 3b. Swap moves against the single-flip kernel      (Tables S6, S7)
+## Section 3b. Burn-in sensitivity
+## ===========================================================================
+data(Trade_data)
+## Burn-in sensitivity at a fixed number of retained draws, five chains per
+## setting (chain 1 from the null model, chains 2-5 from random models),
+## in the reduced space (M = 5) and in the full space.
+res <- list(); pp <- list(); k <- 0
+for (sp in c("reduced", "full")) {
+  ms_ex <- if (sp == "reduced") model_space(Trade_data, M = 5) else model_space(Trade_data)
+  pex <- pip(bma(ms_ex))
+  for (burn in c(0, 5000, 25000, 50000)) for (ch in 1:5) {
+    set.seed(700 + 31 * ch + burn %% 997)
+    ms <- suppressWarnings(suppressMessages(
+      if (sp == "reduced")
+        model_space(Trade_data, M = 5, mc3 = TRUE, draws = 50000, burn = burn,
+                    start = if (ch == 1) "null" else "random")
+      else
+        model_space(Trade_data, mc3 = TRUE, draws = 50000, burn = burn,
+                    start = if (ch == 1) "null" else "random")))
+    P <- suppressMessages(bma(ms))[[1]][-1, "PIP"]
+    k <- k + 1
+    res[[k]] <- data.frame(space = sp, burn = burn, chain = ch,
+      start_size = length(ms[[6]]$start), max_abs = max(abs(P - pex)),
+      mean_abs = mean(abs(P - pex)), cor_pmp = ms[[6]]$cor_pmp)
+    pp[[k]] <- P
+  }
+  cat("K", sp, "done\n"); flush.console()
+}
+R <- do.call(rbind, res); PP <- do.call(rbind, pp)
+bc <- do.call(rbind, lapply(split(seq_len(nrow(R)), paste(R$space, R$burn)),
+  function(i) data.frame(space = R$space[i[1]], burn = R$burn[i[1]],
+     max_abs = mean(R$max_abs[i]), mean_abs = mean(R$mean_abs[i]),
+     cor_pmp = mean(R$cor_pmp[i]),
+     max_between_sd = max(apply(PP[i, , drop = FALSE], 2, sd)))))
+bc <- bc[order(bc$space != "reduced", bc$burn), ]
+print(bc, row.names = FALSE, digits = 4)
+saveRDS(list(tab = R, agg = bc), file.path(OUT, "K_burn.rds"))
+cat("K done\n")
+
+## ===========================================================================
+## Section 3c. Swap moves against the single-flip kernel
 ## ===========================================================================
 data(Trade_data)
 
@@ -288,7 +373,7 @@ saveRDS(I2, file.path(OUT, "I_swap_fullspace.rds"))
 cat("I done\n")
 
 ## ===========================================================================
-## Section 4. The group dilution prior                        (Tables S8, S9)
+## Section 4. The group dilution prior: identity check and example
 ## ===========================================================================
 
 ## ---- part 1: formula check against hand-computed values ------------------
@@ -337,7 +422,7 @@ row_for <- function(b, p_label) {
              P_any   = sum(w[grp >= 1]),
              P_two_plus = sum(w[grp >= 2]),
              E_members  = sum(w * grp),
-             PMS = b[[4]][nrow(b[[4]]), 1])
+             PMS = b[[4]][1, 2])
 }
 D <- list()
 b0 <- bma(ms)
@@ -357,7 +442,41 @@ saveRDS(list(tab = D, cor_proxies = cor(cbind(x1, x2, x3)),
 cat("D done\n")
 
 ## ===========================================================================
-## Section 5. Repeated simulations and calibration          (Tables S10-S12)
+## Section 4b. Group dilution under alternative group definitions
+## ===========================================================================
+## Same design as Section S4.2, now varying the group DEFINITION at a fixed
+## penalty p = 0.25.
+set.seed(26112026)
+n <- 100; Kn <- 9
+Z  <- rnorm(n)
+x1 <- Z + rnorm(n, sd = 0.33); x2 <- Z + rnorm(n, sd = 0.33); x3 <- Z + rnorm(n, sd = 0.33)
+Xn <- matrix(rnorm(n * Kn), n, Kn)
+y  <- 1 + 1.2 * Z + rnorm(n, sd = 1)
+dat <- cbind(y = y, x1 = x1, x2 = x2, x3 = x3, Xn)
+colnames(dat)[5:13] <- sprintf("z%d", 1:Kn)
+ms <- model_space(dat, M = 4); K <- 12
+RID <- as.matrix(ms[[2]][, 1:K]); grp <- rowSums(RID[, 1:3])
+defs <- list(
+  "no dilution"                        = NULL,
+  "correct: {x1,x2,x3}"                = c(1,1,1, 0,0,0,0,0,0,0,0,0),
+  "partial: {x1,x2}"                   = c(1,1,0, 0,0,0,0,0,0,0,0,0),
+  "over-inclusive: {x1,x2,x3,z1}"      = c(1,1,1, 1,0,0,0,0,0,0,0,0),
+  "two groups: {x1,x2,x3}, {z1,z2,z3}" = c(1,1,1, 2,2,2,0,0,0,0,0,0),
+  "misplaced: {z1,z2,z3} only"         = c(0,0,0, 1,1,1,0,0,0,0,0,0))
+G <- do.call(rbind, lapply(names(defs), function(nm) {
+  b <- if (is.null(defs[[nm]])) bma(ms) else
+       bma(ms, Narrative = 1, Nar_vec = defs[[nm]], p = 0.25)
+  P <- b[[1]][-1, "PIP"]; w <- b[[12]][, 3]
+  data.frame(grouping = nm, PIP_x1 = P[1], PIP_x2 = P[2], PIP_x3 = P[3],
+             PIP_z1 = P[4], max_PIP_z = max(P[4:12]),
+             P_any = sum(w[grp >= 1]), P_two = sum(w[grp >= 2]))
+}))
+print(G, row.names = FALSE, digits = 3)
+saveRDS(G, file.path(OUT, "Mg_groups.rds"))
+cat("Mg done\n")
+
+## ===========================================================================
+## Section 5. Repeated simulations and calibration
 ## Run twice: scen <- "base" and scen <- "missp".
 ## ===========================================================================
 scen <- "base"      # set to "missp" for the misspecified design
@@ -402,7 +521,8 @@ for (rep_ in seq_len(REPS)) {
       max_pip_noise = max(P[!istrue]), auc = auc(P, istrue),
       recovered_exact = identical(which(modal == 1L), 1:min(S, M)),
       n_true_in_modal = sum(modal[1:S]), modal_size = sum(modal),
-      pms = b[[4]][nrow(b[[4]]), 1],
+      pms = b[[4]][1, 2],                       # posterior mean size, binomial prior
+      p_bound = b[[13]][M + 1, 3],              # posterior mass at the bound
       top_true = sum(order(-P)[1:min(S, M)] <= S))
     pipstore[[kk]] <- data.frame(rep = rep_, M = M, j = 1:K,
                                  pip = as.numeric(P), istrue = istrue,
@@ -411,18 +531,54 @@ for (rep_ in seq_len(REPS)) {
   if (rep_ %% 10 == 0) {
     cat(scen, "rep", rep_, "done\n"); flush.console()
     saveRDS(list(tab = do.call(rbind, rows), pips = do.call(rbind, pipstore)),
-            file.path(OUT, paste0("E_", scen, ".rds")))
+            file.path(OUT, paste0("E2_", scen, ".rds")))
   }
 }
 E <- do.call(rbind, rows); PP <- do.call(rbind, pipstore)
-saveRDS(list(tab = E, pips = PP), file.path(OUT, paste0("E_", scen, ".rds")))
+saveRDS(list(tab = E, pips = PP), file.path(OUT, paste0("E2_", scen, ".rds")))
 print(aggregate(cbind(rmse_bma, rmse_ols, mean_pip_true, mean_pip_noise,
                       max_pip_noise, auc, recovered_exact, n_true_in_modal,
-                      pms) ~ M, E, mean), digits = 3)
+                      pms, p_bound) ~ M, E, mean), digits = 3)
 cat("E", scen, "done\n")
 
 ## ===========================================================================
-## Section 6. Comparison with BMS                               (Table S13)
+## Section 5b. Repeated simulations at three noise levels
+## ===========================================================================
+## The harder design of Section 5 at three error standard deviations.
+## sigma = 1 is the design already reported; it is rerun here so that all
+## three levels come from the same code and seeds.
+REPS <- 100
+n <- 25; K <- 20; rho <- 0.7; M <- 5
+beta_true <- c(1.0, -0.7, 0.5, -0.3, 0.2); S <- length(beta_true)
+Ch <- chol(rho^abs(outer(1:K, 1:K, "-")))
+truth <- c(beta_true, rep(0, K - S)); istrue <- truth != 0
+rows <- list(); pips <- list(); k <- 0
+for (sig in c(0.5, 1, 2)) for (rep_ in seq_len(REPS)) {
+  set.seed(10000 + rep_)                       # same X across noise levels
+  X <- matrix(rnorm(n * K), n, K) %*% Ch; colnames(X) <- sprintf("x%02d", 1:K)
+  e <- rnorm(n)
+  y <- 1 + X[, 1:S] %*% beta_true + sig * e
+  dat <- cbind(y = y, X)
+  bols <- coef(lm(y ~ X))[-1]; bols[is.na(bols)] <- 0
+  b <- bma(model_space(dat, M = M), EMS = S)
+  P <- b[[1]][-1, "PIP"]; PM <- b[[1]][-1, "PM"]
+  k <- k + 1
+  rows[[k]] <- data.frame(sigma = sig, rep = rep_,
+    rmse_bma = sqrt(mean((PM - truth)^2)), rmse_ols = sqrt(mean((bols - truth)^2)),
+    mean_pip_true = mean(P[istrue]), mean_pip_noise = mean(P[!istrue]),
+    auc = auc(P, istrue), pms = b[[4]][1, 2],
+    p_bound = b[[13]][M + 1, 3])
+  pips[[k]] <- data.frame(sigma = sig, pip = as.numeric(P), istrue = istrue)
+  if (rep_ %% 25 == 0) { cat("sigma", sig, "rep", rep_, "\n"); flush.console() }
+}
+N <- do.call(rbind, rows); PP <- do.call(rbind, pips)
+saveRDS(list(tab = N, pips = PP), file.path(OUT, "N_noise.rds"))
+print(aggregate(cbind(rmse_bma, rmse_ols, mean_pip_true, mean_pip_noise, auc,
+                      pms, p_bound) ~ sigma, N, mean), digits = 3)
+cat("N done\n")
+
+## ===========================================================================
+## Section 6. Comparison with BMS
 ## ===========================================================================
 suppressMessages(library(BMS))
 data(Trade_data)
@@ -490,7 +646,7 @@ saveRDS(list(G1 = G1, G2 = G2, t = c(rms_enum = t_r + t_rb, bms_enum = t_b,
 cat("G done\n")
 
 ## ===========================================================================
-## Section 6b. A hard bound against a small expected model size (Table S14)
+## Section 6b. A hard bound against a small expected model size
 ## ===========================================================================
 suppressMessages(library(BMS))
 
@@ -553,7 +709,37 @@ cat(sprintf("rmsBMA  M = 5, EMS = 3: posterior mean size %.2f | true PIPs %s | n
 cat("J done\n")
 
 ## ===========================================================================
-## Section 7. Scaling of enumeration and of MC^3           (Tables S15, S16)
+## Section 6c. rmsBMA on the K > n example under the uniform and the EMS = 3 prior
+## ===========================================================================
+dat <- sim_hd(); ms <- model_space(dat, M = 5, g = "UIP")
+for (ems in list(NULL, 3)) {
+  b <- if (is.null(ems)) bma(ms) else bma(ms, EMS = ems)
+  P <- pip(b)
+  cat(sprintf("EMS=%s: post mean size %.2f | weakest signal PIP %.3f | median noise %.3f | max noise %.3f | P(r=M) %.3f\n",
+      if (is.null(ems)) "default (K/2=15)" else ems, b[[4]][1,2], P[4], median(P[5:30]), max(P[5:30]), b[[13]][6,3]))
+}
+
+## ===========================================================================
+## Section 6d. Prior probabilities of the top models in the K > n example
+## ===========================================================================
+dat <- sim_hd()
+ms <- model_space(dat, M = 5, g = "UIP")
+b  <- bma(ms, EMS = 3, round = 15)
+K <- 30
+Reg <- as.matrix(ms[[2]][, 1:K]); r <- rowSums(Reg)
+pr <- b[[12]][, 1]; post <- b[[12]][, 3]
+o <- order(-post)[1:5]
+cat("top-5 models (binomial prior, EMS = 3):\n")
+for (i in o) cat(sprintf("  size %d  prior %.3g  post %.4f  {%s}\n", r[i], pr[i], post[i],
+                 paste(colnames(dat)[-1][Reg[i, ] == 1], collapse = ",")))
+cat("uniform over the reduced space: 1 /", nrow(Reg), "=", signif(1/nrow(Reg), 3), "\n")
+cat("prior by size (per model):", paste(sprintf("r=%d: %.3g", 0:5, tapply(pr, r, mean)), collapse = "; "), "\n")
+cat("P(r=M) posterior:", b[[13]][6, 3], "\n")
+## what model_pmp plots as prior for the top 5
+mp <- model_pmp(b, top = 5, type = "histogram")
+
+## ===========================================================================
+## Section 7. Scaling of enumeration and of MC^3
 ## ===========================================================================
 
 ## enumeration: fix M = 5, grow K
@@ -598,7 +784,66 @@ for (K in c(20, 40, 60, 100, 200, 400)) {
 cat("F done\n")
 
 ## ===========================================================================
-## Section 8. Real-data validation by subsampling               (Table S17)
+## Section 8. Full-sample reference by subsampling: main analysis
+## ===========================================================================
+data(Trade_data)
+K <- 17; N <- nrow(Trade_data)
+## Full-sample BMA reference: the regressors with full-sample PIP > 0.9
+pip_full <- pip(bma(model_space(Trade_data)))
+robust <- pip_full > 0.9
+## Each subsample is drawn once and kept. A regressor that is constant in the
+## subsample carries no information and makes every model containing it rank
+## deficient, so it is dropped before the model space is built; so is the
+## second member of any pair of regressors that are exactly collinear in the
+## subsample. If an admissible model is still rank deficient, the subsample is
+## recorded as unusable. The AUC is computed over the regressors that remain
+## (the four reference regressors are never dropped in practice; this is
+## checked below).
+REPS <- 100
+rows <- list(); kk <- 0
+for (nn in c(15, 20, 30, 50)) for (rep_ in seq_len(REPS)) {
+  set.seed(7000 + 97 * nn + rep_)          # same first draw as H_real.R
+  idx <- sample.int(N, nn); sub <- Trade_data[idx, ]
+  X <- sub[, -1]
+  drop <- names(which(apply(X, 2, stats::sd) == 0))
+  keep <- setdiff(colnames(X), drop)
+  if (length(keep) > 1) {
+    C <- abs(stats::cor(X[, keep]))
+    C[lower.tri(C, diag = TRUE)] <- 0
+    dup <- unique(colnames(C)[which(C > 1 - 1e-10, arr.ind = TRUE)[, 2]])
+    drop <- c(drop, dup); keep <- setdiff(keep, dup)
+  }
+  sub2 <- cbind(sub[, 1, drop = FALSE], X[, keep, drop = FALSE])
+  fit <- tryCatch(model_space(sub2, M = 5), error = function(e) NULL)
+  kk <- kk + 1
+  if (is.null(fit)) {
+    rows[[kk]] <- data.frame(n = nn, rep = rep_, usable = FALSE,
+      n_dropped = length(drop), dropped = paste(drop, collapse = ","),
+      robust_dropped = any(drop %in% names(pip_full)[robust]),
+      auc = NA, auc_zero = NA, top_overlap = NA, pms = NA, p_bound = NA)
+    next
+  }
+  b <- bma(fit); P <- pip(b)
+  lab <- robust[keep]
+  Pz <- setNames(rep(0, K), names(pip_full)); Pz[keep] <- P
+  rows[[kk]] <- data.frame(n = nn, rep = rep_, usable = TRUE,
+    n_dropped = length(drop), dropped = paste(drop, collapse = ","),
+    robust_dropped = any(drop %in% names(pip_full)[robust]),
+    auc = auc(P, lab), auc_zero = auc(Pz, robust),
+    top_overlap = length(intersect(names(sort(P, decreasing = TRUE))[1:4],
+                                   names(pip_full)[robust])) / 4,
+    pms = b[[4]][1, 2], p_bound = b[[13]][6, 3])
+  if (rep_ %% 25 == 0) { cat("H2 n =", nn, "rep", rep_, "\n"); flush.console() }
+}
+H2 <- do.call(rbind, rows)
+saveRDS(list(tab = H2, pip_full = pip_full, robust = robust), file.path(OUT, "H2_real.rds"))
+print(aggregate(cbind(usable, n_dropped, robust_dropped) ~ n, H2, sum))
+print(aggregate(cbind(auc, auc_zero, top_overlap, pms, p_bound) ~ n, H2[H2$usable, ], mean), digits = 3)
+cat("dropped regressors:\n"); print(table(unlist(strsplit(H2$dropped[H2$dropped != ""], ","))))
+cat("H2 done\n")
+
+## ===========================================================================
+## Section 8b. Full-sample reference by subsampling: affected subsamples redrawn
 ## ===========================================================================
 data(Trade_data)
 K <- 17; N <- nrow(Trade_data)
@@ -656,6 +901,63 @@ print(aggregate(cbind(spear, cor_pip, mean_abs, max_abs, auc, top_overlap, pms,
 cat("H done\n")
 
 ## ===========================================================================
+## Section 8c. How many subsamples needed redrawing, and why
+## ===========================================================================
+data(Trade_data); N <- nrow(Trade_data); K <- 17
+## Replays the subsample draws of H_real.R exactly (same seeds and RNG use;
+## model_space consumes no random numbers) and records why draws were rejected.
+res <- list(); k <- 0
+for (nn in c(15, 20, 30, 50)) for (rep_ in 1:100) {
+  set.seed(7000 + 97 * nn + rep_)
+  tries <- 0; const <- 0; sing <- 0; ok <- FALSE; constvars <- character(0)
+  while (!ok && tries < 50) {
+    tries <- tries + 1
+    idx <- sample.int(N, nn); sub <- Trade_data[idx, ]
+    sds <- apply(sub, 2, stats::sd)
+    if (any(sds == 0)) { const <- const + 1
+      constvars <- c(constvars, names(sds)[sds == 0]); next }
+    fit <- tryCatch({ model_space(sub, M = 5); TRUE }, error = function(e) FALSE)
+    if (!isTRUE(fit)) sing <- sing + 1 else ok <- TRUE
+  }
+  k <- k + 1
+  res[[k]] <- data.frame(n = nn, rep = rep_, draws = tries, const = const,
+                         singular = sing, vars = paste(unique(constvars), collapse = ","))
+}
+R <- do.call(rbind, res)
+print(aggregate(cbind(draws, const, singular) ~ n, R, sum))
+print(aggregate(cbind(rejected = (draws > 1)) ~ n, R, sum))
+cat("constant regressors seen:\n"); print(table(unlist(strsplit(R$vars[R$vars != ""], ","))))
+saveRDS(R, file.path(OUT, "H_count.rds"))
+
+## ===========================================================================
+## Section 8d. Which dummies were constant, and which were identical
+## ===========================================================================
+data(Trade_data); N <- nrow(Trade_data)
+rows <- list(); k <- 0
+for (nn in c(15, 20, 30, 50)) for (rep_ in 1:100) {
+  set.seed(7000 + 97 * nn + rep_)
+  idx <- sample.int(N, nn); X <- Trade_data[idx, -1]
+  sds <- apply(X, 2, sd); const <- names(sds)[sds == 0]
+  keep <- setdiff(colnames(X), const)
+  C <- abs(cor(X[, keep])); C[lower.tri(C, diag = TRUE)] <- 0
+  w <- which(C > 1 - 1e-10, arr.ind = TRUE)
+  pairs <- if (nrow(w)) paste(colnames(C)[w[, 1]], colnames(C)[w[, 2]], sep = "~") else ""
+  same <- if (nrow(w)) all(X[, "B"] == X[, "L"]) else NA
+  k <- k + 1
+  rows[[k]] <- data.frame(n = nn, rep = rep_, const = paste(const, collapse = ","),
+                          collinear = paste(pairs, collapse = ";"), identical = same)
+}
+R <- do.call(rbind, rows)
+R$type <- ifelse(R$const != "" & R$collinear != "", "both",
+          ifelse(R$const != "", "constant", ifelse(R$collinear != "", "collinear", "none")))
+print(table(R$n, R$type))
+cat("\nconstant regressors:\n"); print(table(R$n, R$const)[, -1, drop = FALSE])
+cat("\ncollinear pairs:\n"); print(table(R$n, R$collinear))
+cat("\ncollinear cases where B and L are identical (rather than complementary):\n")
+print(table(R$n[R$collinear != ""], R$identical[R$collinear != ""]))
+saveRDS(R, file.path(OUT, "H_classify.rds"))
+
+## ===========================================================================
 ## Section 9. Figures 2 and 3 of the article
 ## ===========================================================================
 library(ggplot2); library(ggpubr)
@@ -704,22 +1006,19 @@ cat("fig: M=5 mixed maxabs", round(max(abs(P5-pip5)),4),
     "| single-flip maxabs", round(max(abs(P5n-pip5)),4),
     "| full maxabs", round(max(abs(Pf-pipf)),4), "\n")
 dd <- rbind(
-  data.frame(exact = pip5, mc3 = P5,  panel = "(a) reduced space, M = 5",
-             Kernel = "mixed (swap = 0.5)"),
-  data.frame(exact = pip5, mc3 = P5n, panel = "(a) reduced space, M = 5",
-             Kernel = "single flip (swap = 0)"),
-  data.frame(exact = pipf, mc3 = Pf,  panel = "(b) full space, M = K = 17",
-             Kernel = "mixed (swap = 0.5)"))
-p2 <- ggplot(dd, aes(x = exact, y = mc3, shape = Kernel, colour = Kernel)) +
+  data.frame(exact = pip5, mc3 = P5,
+             panel = "(a) reduced space, M = 5 (9,402 models)"),
+  data.frame(exact = pipf, mc3 = Pf,
+             panel = "(b) full space, M = K = 17 (131,072 models)"))
+p2 <- ggplot(dd, aes(x = exact, y = mc3)) +
   geom_abline(intercept = 0, slope = 1, linetype = "dashed", colour = "grey40") +
-  geom_point(size = 1.9, alpha = 0.85) +
-  scale_colour_manual(values = c("steelblue", "darkred")) +
-  scale_shape_manual(values = c(16, 17)) +
+  geom_point(size = 2, colour = "steelblue", alpha = 0.9) +
   facet_wrap(~ panel, ncol = 2) + coord_equal() +
+  scale_x_continuous(breaks = seq(0, 1, 0.25)) +
+  scale_y_continuous(breaks = seq(0, 1, 0.25)) +
   xlab("PIP, exhaustive enumeration") + ylab(expression(paste("PIP, MC"^3))) +
-  theme_bw(base_size = 10) +
-  theme(legend.position = "bottom", legend.title = element_blank())
-ggsave(file.path(FIG, "fig_mc3.pdf"), p2, width = 6.6, height = 3.7)
+  theme_bw(base_size = 10)
+ggsave(file.path(FIG, "fig_mc3.pdf"), p2, width = 6.4, height = 3.4)
 saveRDS(list(pip5 = pip5, pipf = pipf, P5 = P5, P5n = P5n, Pf = Pf,
              diag5 = m5[[6]][c("acceptance","cor_pmp")],
              diag5n = m5n[[6]][c("acceptance","cor_pmp")],
