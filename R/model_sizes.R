@@ -89,10 +89,15 @@ model_sizes <- function(bma_list, type = c("line", "histogram")){
 
   ## Titled versions for the BIG COMBINED GRAPH
   dil_label <- if (identical(as.numeric(dilution), 1)) "diluted " else ""
+  # The bound M is part of the title, so a panel drawn for a reduced space
+  # cannot be mistaken for one drawn for the full space.
+  bound_label <- paste0(", M = ", M - 1)
   Graph1_2 <- size_plot(forGraph1, paste0("Results with ", dil_label,
-                                          "binomial model prior (EMS = ", EMS, ")"))
+                                          "binomial model prior (EMS = ", EMS,
+                                          bound_label, ")"))
   Graph2_2 <- size_plot(forGraph2, paste0("Results with ", dil_label,
-                                          "binomial-beta model prior (EMS = ", EMS, ")"))
+                                          "binomial-beta model prior (EMS = ", EMS,
+                                          bound_label, ")"))
 
   # Putting together the last plot
   Finalplot <- ggpubr::ggarrange(Graph1_2,Graph2_2,

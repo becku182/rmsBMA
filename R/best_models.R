@@ -59,12 +59,12 @@ best_models <- function(bma_list, criterion = 1, best = 5, round = 3, estimate =
   # ordering the models according to PMP criterion
   Ranking <- Ranking[order(Ranking[,1],decreasing=T),] # ordering of the models
 
-  Best_models <- Ranking[1:best, 2:(R+1)] # model IDs
+  Best_models <- Ranking[1:best, 2:(R+1), drop = FALSE] # model IDs
   Ranks <- matrix(round(Ranking[1:best, 1], digits = 3), nrow = best, ncol = 1) # PMPs of the first 'best' models
-  bestBetas <- Ranking[1:best, (R+2):(R+K+1)] # coefficients
+  bestBetas <- Ranking[1:best, (R+2):(R+K+1), drop = FALSE] # coefficients
   bestBetas <- t(round(bestBetas, round))
   bestBetas[bestBetas == 0] <- NA
-  bestSTDs <- Ranking[1:best, (R+K+2):(R+2*K+1)] # standard errors
+  bestSTDs <- Ranking[1:best, (R+K+2):(R+2*K+1), drop = FALSE] # standard errors
   bestSTDs <- t(round(bestSTDs, round))
   bestBetas[bestBetas == 0] <- NA
 

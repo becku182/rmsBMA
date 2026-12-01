@@ -260,3 +260,82 @@ test_that("positional access into both objects still works", {
   expect_true(is.matrix(b[[1]]))
   expect_equal(b[[6]], 6)
 })
+
+# ---------------------------------------------------------------------------
+# start: the model the chain begins from
+# ---------------------------------------------------------------------------
+
+test_that("mc3_start_model resolves every accepted form of 'start'", {
+  K <- 6; M <- 3
+  expect_equal(rmsBMA:::mc3_start_model(NULL, K, M), integer(K))
+  expect_equal(rmsBMA:::mc3_start_model("null", K, M), integer(K))
+  expect_equal(rmsBMA:::mc3_start_model("full", K, M), c(1L,1L,1L,0L,0L,0L))
+  expect_equal(rmsBMA:::mc3_start_model(c(2, 5), K, M), c(0L,1L,0L,0L,1L,0L))
+  expect_equal(rmsBMA:::mc3_start_model(c(0,1,0,0,1,0), K, M), c(0L,1L,0L,0L,1L,0L))
+  set.seed(1)
+  r <- rmsBMA:::mc3_start_model("random", K, M)
+  expect_true(all(r %in% c(0L, 1L)) && length(r) == K && sum(r) <= M)
+})
+
+test_that("mc3_start_model rejects inadmissible starting models", {
+  expect_error(rmsBMA:::mc3_start_model(1:5, 6, 3), "more than")
+  expect_error(rmsBMA:::mc3_start_model(c(1, 9), 6, 3), "between 1 and K")
+  expect_error(rmsBMA:::mc3_start_model(c(1, 1.5), 6, 3), "whole numbers")
+  expect_error(rmsBMA:::mc3_start_model(NA_real_, 6, 3), "free of NA")
+})
+
+test_that("model_space records the starting model and honours it", {
+  set.seed(11)
+  d <- cbind(y = rnorm(30), matrix(rnorm(30 * 5), 30, 5))
+  colnames(d) <- c("y", paste0("x", 1:5))
+  ms <- suppressWarnings(suppressMessages(
+    model_space(d, M = 3, mc3 = TRUE, draws = 200, burn = 50, start = c(1, 3))))
+  expect_equal(ms[[6]]$start, c(1L, 3L))
+  ms0 <- suppressWarnings(suppressMessages(
+    model_space(d, M = 3, mc3 = TRUE, draws = 200, burn = 50)))
+  expect_length(ms0[[6]]$start, 0)
+})
+
+test_that("'start' and 'swap' are refused when mc3 = FALSE or out of range", {
+  set.seed(12)
+  d <- cbind(y = rnorm(30), matrix(rnorm(30 * 4), 30, 4))
+  colnames(d) <- c("y", paste0("x", 1:4))
+  expect_error(model_space(d, M = 2, start = 1), "only when mc3 = TRUE")
+  expect_error(model_space(d, M = 2, mc3 = TRUE, draws = 50, burn = 10,
+                           swap = 1), "\\[0, 1\\)")
+  expect_error(model_space(d, M = 2, mc3 = TRUE, draws = 50, burn = 10,
+                           swap = -0.1), "\\[0, 1\\)")
+})
+
+# ---------------------------------------------------------------------------
+# swap: the mixed proposal kernel
+# ---------------------------------------------------------------------------
+
+test_that("swap moves keep the model size and the chain admissible", {
+  set.seed(13)
+  d <- cbind(y = rnorm(40), matrix(rnorm(40 * 7), 40, 7))
+  colnames(d) <- c("y", paste0("x", 1:7))
+  ms <- suppressWarnings(suppressMessages(
+    model_space(d, M = 3, mc3 = TRUE, draws = 2000, burn = 500, swap = 0.5)))
+  sizes <- rowSums(ms[[2]][, 1:7, drop = FALSE])
+  expect_true(all(sizes <= 3))
+  expect_equal(ms[[6]]$swap, 0.5)
+})
+
+test_that("the mixed kernel targets the same posterior as enumeration", {
+  # A space small enough to enumerate exactly, so the sampler can be checked
+  # against the right answer rather than against itself.
+  set.seed(14)
+  n <- 60; K <- 8
+  X <- matrix(rnorm(n * K), n, K); colnames(X) <- paste0("x", 1:K)
+  y <- 1 + X[, 1:3] %*% c(1.5, -1.2, 0.9) + rnorm(n, sd = 0.7)
+  d <- cbind(y = y, X)
+  exact <- bma(model_space(d, M = 4))[[1]][-1, "PIP"]
+  for (sw in c(0, 0.5)) {
+    set.seed(99)
+    ms <- suppressWarnings(suppressMessages(
+      model_space(d, M = 4, mc3 = TRUE, draws = 60000, burn = 10000, swap = sw)))
+    got <- suppressMessages(bma(ms))[[1]][-1, "PIP"]
+    expect_equal(as.numeric(got), as.numeric(exact), tolerance = 0.02)
+  }
+})

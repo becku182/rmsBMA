@@ -65,9 +65,12 @@ bma <- function(modelSpace,
   mc3_info <- if (is_mc3) ms_info else NULL
 
   # Dividing ols results into relevant parts
-  Reg_ID <- ols_results[,1:K] # we extract vector indices
-  betas <- ols_results[,(K+1):(2*K+1)] # we extract coefficients
-  VAR <- ols_results[,(2*K+2):(3*K+2)]^2 # we extract standard errors and change to variance
+  # drop = FALSE: a model space with a single model (possible under MC^3,
+  # when a very concentrated posterior keeps the chain in one place) must
+  # still yield matrices, not vectors.
+  Reg_ID <- ols_results[,1:K, drop = FALSE] # we extract vector indices
+  betas <- ols_results[,(K+1):(2*K+1), drop = FALSE] # we extract coefficients
+  VAR <- ols_results[,(2*K+2):(3*K+2), drop = FALSE]^2 # we extract standard errors and change to variance
   log_like <- ols_results[,3*K+3] # we extract value of the log likelihood
   R2 <- ols_results[,3*K+4] # we extract R^2
   DF <- ols_results[,3*K+5] # we extract the number of degrees of freedom
@@ -328,7 +331,14 @@ bma <- function(modelSpace,
 
   ### POSTERIOR MODEL TABLE
   PIPs <- cbind(PIP_uniform, PIP_random)
-  prior_MS <- matrix(EMS, nrow = 1, ncol = 2)
+  # Prior mean model size under the model prior that is actually used. For a
+  # full space (M = K) with no dilution this equals EMS, the nominal expected
+  # model size. For a reduced space the prior is renormalized over the
+  # admissible models only, so its mean is smaller than EMS; reporting EMS
+  # there would contradict the prior distribution drawn by model_sizes().
+  prior_MS <- matrix(c(sum(uniform_models[, 1] * r[, 1]),
+                       sum(random_models[, 1]  * r[, 1])),
+                     nrow = 1, ncol = 2)
   posterior_MS <- matrix((colSums(PIPs) - 1), nrow = 1, ncol = 2)
   pms_table <- round(t(rbind(prior_MS, posterior_MS)), round)
   colnames(pms_table) <- c("Prior model size", "Posterior model size")

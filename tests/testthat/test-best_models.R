@@ -149,3 +149,19 @@ testthat::test_that("best_models clamps best > M to best = M and still returns t
   inclusion <- out[[1]]
   testthat::expect_equal(ncol(inclusion), MS)
 })
+
+test_that("best_models() works for a single model", {
+  set.seed(17)
+  n <- 40; K <- 5
+  X <- matrix(rnorm(n * K), n, K); colnames(X) <- paste0("x", 1:K)
+  y <- 1 + X[, 1:2] %*% c(1.5, -1) + rnorm(n)
+  b <- bma(model_space(cbind(y = y, X), M = 3))
+  out <- best_models(b, best = 1)
+  expect_true(is.matrix(out[[1]]))
+  expect_equal(dim(out[[1]]), c(K + 3, 1))     # Const + K + PMP + R^2
+  expect_equal(as.character(colnames(out[[1]])), "'No. 1'")
+  expect_equal(dim(out[[2]]), c(K + 3, 1))
+  # the single column must match the first column of a longer ranking
+  out5 <- best_models(b, best = 5)
+  expect_equal(out[[1]][, 1], out5[[1]][, 1])
+})

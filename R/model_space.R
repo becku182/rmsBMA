@@ -25,6 +25,21 @@
 #' iterations are draws + burn. Used only when mc3 = TRUE.
 #' @param burn Number of initial draws discarded as burn-in (default: equal to
 #' draws). Used only when mc3 = TRUE.
+#' @param start Starting model for the MC^3 chain. Either one of the keywords
+#' "null" (default; the chain starts from the model containing no regressors),
+#' "random" (a model size is drawn uniformly on 0, ..., M and that many
+#' regressors are drawn without replacement) and "full" (a model of the
+#' maximum admissible size M), or a vector of regressor indices, or a 0/1
+#' inclusion vector of length K. Used only when mc3 = TRUE. Running several
+#' chains from different starting models is the standard check that the
+#' reported posterior does not depend on where the chain began.
+#' @param swap Proportion of MC^3 proposals that exchange one included
+#' regressor for one excluded regressor rather than adding or deleting a
+#' single regressor (default 0.5; must lie in [0, 1)). Swap moves travel
+#' between models of the same size and are what makes the sampler mix in a
+#' reduced space, where a model holding M regressors can otherwise only be
+#' shrunk. Setting swap = 0 recovers the pure single-flip random walk.
+#' Used only when mc3 = TRUE.
 #'
 #' @return A list with model_space objects: \cr
 #' 1. x_names - vector with names of the regressors \cr
@@ -34,7 +49,7 @@
 #' 5. K- total number of regressors \cr
 #' 6. mc3 - chain diagnostics (acceptance rate, visit counts, correlation
 #' between visit frequencies and analytic posterior mass, mean model size,
-#' size of the full space). Present only when mc3 = TRUE.
+#' starting model, size of the full space). Present only when mc3 = TRUE.
 #'
 #' @references
 #' Madigan, D. and York, J. (1995). Bayesian graphical models for discrete data.
@@ -58,9 +73,14 @@
 #' sampled <- model_space(data, mc3 = TRUE, draws = 2000, burn = 1000)
 #' sampled[[6]]$acceptance
 #'
+#' # A second chain started from a different model
+#' sampled2 <- model_space(data, mc3 = TRUE, draws = 2000, burn = 1000,
+#'                         start = "random")
+#'
 
 model_space=function(data, M = NULL, g = "UIP", HC = FALSE,
-                     mc3 = FALSE, draws = NULL, burn = NULL){
+                     mc3 = FALSE, draws = NULL, burn = NULL,
+                     start = NULL, swap = 0.5){
 
   # collecting data characteristics
   m <- nrow(data) # number of rows in the data
@@ -98,9 +118,13 @@ model_space=function(data, M = NULL, g = "UIP", HC = FALSE,
   # 'draws' and 'burn' tune the sampler; they never switch it on by themselves.
   # Silently moving a user from exact enumeration to sampling would change the
   # inference with no signal at all, so a stray 'draws' is an error, not a hint.
-  if (!mc3 && (!is.null(draws) || !is.null(burn))) {
-    stop("'draws' and 'burn' apply only when mc3 = TRUE. ",
+  if (!mc3 && (!is.null(draws) || !is.null(burn) || !is.null(start))) {
+    stop("'draws', 'burn' and 'start' apply only when mc3 = TRUE. ",
          "Set mc3 = TRUE to sample the model space.")
+  }
+  if (!is.numeric(swap) || length(swap) != 1 || !is.finite(swap) ||
+      swap < 0 || swap >= 1) {
+    stop("'swap' must be a single number in [0, 1).")
   }
 
   g_label <- if (is.character(g)) g else "user-specified"
@@ -143,7 +167,8 @@ model_space=function(data, M = NULL, g = "UIP", HC = FALSE,
     if (is.na(burn)  || burn  < 0L)  stop("'burn' must be a non-negative integer.")
 
     fit <- mc3_sample(y, x, K, M, draws = draws, burn = burn,
-                      g_none = g_none, g_val = g, HC = HC)
+                      g_none = g_none, g_val = g, HC = HC, start = start,
+                      swap = swap)
 
     ols_results <- fit$ols_results
     colnames(ols_results) <- model_space_colnames(x_names, K)
@@ -154,6 +179,8 @@ model_space=function(data, M = NULL, g = "UIP", HC = FALSE,
                      HC         = HC,
                      draws      = draws,
                      burn       = burn,
+                     start      = fit$start_model,
+                     swap       = swap,
                      acceptance = fit$acceptance,
                      cor_pmp    = fit$cor_pmp,
                      visits     = fit$visits,

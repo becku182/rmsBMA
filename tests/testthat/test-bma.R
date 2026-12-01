@@ -322,3 +322,44 @@ test_that("bma Narrative prior penalizes multi-substitute models in MS=16 space"
   # Still a valid posterior distribution
   expect_equal(sum(pmp1), 1, tolerance = 1e-10)
 })
+
+test_that("the prior model size reported is the one the prior actually implies", {
+  set.seed(15)
+  n <- 50; K <- 8
+  X <- matrix(rnorm(n * K), n, K); colnames(X) <- paste0("x", 1:K)
+  y <- 1 + X[, 1:2] %*% c(1, -1) + rnorm(n)
+  d <- cbind(y = y, X)
+
+  # Full space, no dilution: the prior mean size is EMS by construction.
+  bf <- bma(model_space(d))
+  expect_equal(unname(bf[[4]][1, 1]), K / 2, tolerance = 1e-6)
+  expect_equal(unname(bf[[4]][2, 1]), K / 2, tolerance = 1e-6)
+
+  # Reduced space: the prior is renormalised over the admissible models, so
+  # its mean must be below both EMS and the bound M.
+  br <- bma(model_space(d, M = 3))
+  expect_lt(br[[4]][1, 1], K / 2)
+  expect_lt(br[[4]][1, 1], 3)
+
+  # and it must equal the mean of the prior distribution over sizes that
+  # model_sizes() draws.
+  sizes <- 0:3
+  # pms_table is rounded to the 'round' digits of bma(); compare at that level
+  expect_equal(unname(br[[4]][1, 1]), round(sum(sizes * br[[13]][, 1]), 6),
+               tolerance = 1e-9)
+  expect_equal(unname(br[[4]][2, 1]), round(sum(sizes * br[[13]][, 2]), 6),
+               tolerance = 1e-9)
+})
+
+test_that("bma() handles a model space containing a single model", {
+  set.seed(16)
+  n <- 40; K <- 5
+  X <- matrix(rnorm(n * K), n, K); colnames(X) <- paste0("x", 1:K)
+  y <- 1 + X[, 1] + rnorm(n)
+  ms <- model_space(cbind(y = y, X), M = 2)
+  ms[[2]] <- ms[[2]][1, , drop = FALSE]
+  ms[[3]] <- 1
+  out <- bma(ms)
+  expect_equal(nrow(out[[1]]), K + 1)
+  expect_equal(sum(out[[12]][, 3]), 1, tolerance = 1e-10)
+})

@@ -116,12 +116,81 @@ mc3_fit_row <- function(y, x, incl, K, g_none, g_val, HC) {
 #' @return list with the visited-model matrix and chain diagnostics
 #' @keywords internal
 #' @noRd
-mc3_sample <- function(y, x, K, M, draws, burn, g_none, g_val, HC) {
+#' Resolve the initial model for an MC^3 chain
+#'
+#' Accepts the keywords "null", "random" and "full", a vector of regressor
+#' indices, or a 0/1 inclusion vector of length K, and returns a 0/1 integer
+#' vector of length K describing an admissible starting model.
+#'
+#' @param start user-supplied value of the 'start' argument
+#' @param K total number of regressors
+#' @param M maximum admissible model size
+#' @return integer vector of length K with entries 0 or 1
+#' @keywords internal
+#' @noRd
+mc3_start_model <- function(start, K, M) {
+
+  if (is.null(start)) start <- "null"
+
+  if (is.character(start)) {
+    if (length(start) != 1L)
+      stop("'start' must be a single keyword, a vector of regressor indices, ",
+           "or a 0/1 inclusion vector of length K.")
+    start <- match.arg(start, c("null", "random", "full"))
+    if (identical(start, "null")) return(integer(K))
+    if (identical(start, "full")) {
+      incl <- integer(K)
+      incl[seq_len(M)] <- 1L
+      return(incl)
+    }
+    # "random": a model size drawn uniformly on 0..M, then that many
+    # regressors drawn without replacement. Used to start independent chains
+    # from unrelated points in the space.
+    r <- sample.int(M + 1L, 1L) - 1L
+    incl <- integer(K)
+    if (r > 0L) incl[sample.int(K, r)] <- 1L
+    return(incl)
+  }
+
+  if (!is.numeric(start) || anyNA(start))
+    stop("'start' must be numeric and free of NA.")
+
+  if (length(start) == K && all(start %in% c(0, 1))) {
+    incl <- as.integer(start)
+  } else {
+    if (any(start < 1) || any(start > K) || any(start != round(start)))
+      stop("'start' given as regressor indices must contain whole numbers ",
+           "between 1 and K = ", K, ".")
+    incl <- integer(K)
+    incl[as.integer(start)] <- 1L
+  }
+
+  if (sum(incl) > M)
+    stop("The starting model contains ", sum(incl), " regressors, more than ",
+         "the bound M = ", M, ".")
+  incl
+}
+
+mc3_sample <- function(y, x, K, M, draws, burn, g_none, g_val, HC,
+                       start = NULL, swap = 0.5) {
 
   if (M < 1L) stop("MC3 requires M >= 1.")
 
   # Number of single-flip neighbors of a model of size r under |g| <= M.
   nbd_size <- function(r) if (r < M) K else M
+
+  # Mixed proposal kernel. A pure single-flip random walk mixes badly in a
+  # reduced space: a model that already holds M regressors can only be
+  # shrunk, so moving from one model of size M to another requires first
+  # accepting a smaller, usually much worse, model. A proportion 'swap' of
+  # the proposals therefore exchange one included regressor for one excluded
+  # regressor, moving between models of the same size in a single step. A
+  # swap is symmetric and needs no correction; a single flip keeps the
+  # |nbd(g)|/|nbd(g')| correction that the bound requires, together with the
+  # ratio of the mixture weights, which differ only at the null model and at
+  # the saturated model, where no swap is possible.
+  swap_ok  <- function(r) r >= 1L && r <= K - 1L
+  flip_prob <- function(r) if (swap_ok(r)) 1 - swap else 1
 
   total  <- burn + draws
   cache  <- new.env(hash = TRUE, parent = emptyenv())  # key -> fitted row
@@ -134,34 +203,51 @@ mc3_sample <- function(y, x, K, M, draws, burn, g_none, g_val, HC) {
     r
   }
 
-  curr      <- integer(K)                       # start from the null model
+  # Starting model: the null model unless the user asked for another one.
+  # Independent chains started from unrelated points are the standard check
+  # that the sampler is not reporting a feature of where it began.
+  curr      <- mc3_start_model(start, K, M)
   curr_key  <- mc3_key(curr)
-  curr_r    <- 0L
+  curr_r    <- sum(curr)
   curr_ll   <- fitted_row(curr_key, curr)[3 * K + 3]
   if (!is.finite(curr_ll))
-    stop("MC3 could not start: the null model has a non-finite marginal likelihood.")
+    stop("MC3 could not start: the starting model has a non-finite marginal ",
+         "likelihood. Supply a smaller model through 'start'.")
 
+  start_record <- which(curr == 1L)
   n_accept  <- 0L
   size_path <- integer(total)
 
   for (it in seq_len(total)) {
 
     prop <- curr
-    if (curr_r < M) {
+    do_swap <- swap > 0 && swap_ok(curr_r) && stats::runif(1) < swap
+    if (do_swap) {
+      # Exchange one included for one excluded regressor: the model size,
+      # and hence admissibility, is unchanged.
+      inc <- which(curr == 1L)
+      exc <- which(curr == 0L)
+      prop[inc[sample.int(length(inc), 1L)]] <- 0L
+      prop[exc[sample.int(length(exc), 1L)]] <- 1L
+      log_hastings <- 0
+      prop_r <- curr_r
+    } else if (curr_r < M) {
       # Every single flip is admissible.
       j <- sample.int(K, 1L)
       prop[j] <- 1L - prop[j]
+      prop_r <- sum(prop)
+      log_hastings <- log(nbd_size(curr_r)) - log(nbd_size(prop_r)) +
+                      log(flip_prob(prop_r)) - log(flip_prob(curr_r))
     } else {
       # At the boundary only deletions keep the model admissible.
       inc <- which(curr == 1L)
       prop[inc[sample.int(length(inc), 1L)]] <- 0L
+      prop_r <- sum(prop)
+      log_hastings <- log(nbd_size(curr_r)) - log(nbd_size(prop_r)) +
+                      log(flip_prob(prop_r)) - log(flip_prob(curr_r))
     }
-    prop_r   <- sum(prop)
     prop_key <- mc3_key(prop)
     prop_ll  <- fitted_row(prop_key, prop)[3 * K + 3]
-
-    # log of |nbd(g)| / |nbd(g')|; identically zero when M = K
-    log_hastings <- log(nbd_size(curr_r)) - log(nbd_size(prop_r))
 
     # Uniform model prior, so the prior ratio is 1 and only the marginal
     # likelihood ratio and the proposal correction remain. Non-finite
@@ -204,6 +290,8 @@ mc3_sample <- function(y, x, K, M, draws, burn, g_none, g_val, HC) {
   cor_pmp <- if (length(ll) > 2L) suppressWarnings(stats::cor(aw, vf)) else NA_real_
 
   list(ols_results   = ols_results,
+       start_model   = start_record,
+       swap          = swap,
        visits        = as.numeric(counts),
        n_models      = nrow(ols_results),
        acceptance    = n_accept / total,
