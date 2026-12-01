@@ -68,54 +68,6 @@ mc3_fit_row <- function(y, x, incl, K, g_none, g_val, HC) {
   row
 }
 
-#' MC^3 sampler over a model space with at most M regressors
-#'
-#' Metropolis-Hastings random walk over models, in the manner of
-#' Madigan and York (1995). From the current model a neighbor is proposed by
-#' flipping one inclusion indicator, chosen uniformly at random among the
-#' moves the constraint allows.
-#'
-#' Under the restriction |g| <= M the neighborhood of a model of size r is
-#'
-#' ```
-#'   r <  M : (K - r) additions + r deletions = K neighbors
-#'   r == M : no additions,       M deletions = M neighbors
-#' ```
-#'
-#' so its size is not constant and the proposal is NOT symmetric. Writing
-#' q(g' | g) = 1 / |nbd(g)|, the Metropolis-Hastings ratio carries the factor
-#' |nbd(g)| / |nbd(g')| and the acceptance probability is
-#'
-#' ```
-#'   min{ 1, (p(y|g') p(g')) / (p(y|g) p(g)) * |nbd(g)| / |nbd(g')| }
-#' ```
-#'
-#' Dropping that factor does not produce an error, it silently changes the
-#' target: the uncorrected chain converges to a distribution proportional to
-#' p(g | y) * |nbd(g)| rather than to p(g | y). Because boundary models (those
-#' of size exactly M) have the SMALLER neighborhood, they end up
-#' under-weighted by a factor of M / K, biasing inference towards smaller
-#' models. When M = K every model has exactly K neighbors, the factor is 1,
-#' and this reduces to the textbook symmetric random walk.
-#'
-#' The chain targets the posterior under a UNIFORM prior over the admissible
-#' models, i.e. proportional to the marginal likelihood alone. Model priors are
-#' applied afterwards in bma(), which renormalizes over the visited models.
-#' The binomial model prior with EMS = K/2 is exactly uniform over models, so
-#' for the default EMS the reweighting is exact.
-#'
-#' @param y response, as a one-column matrix
-#' @param x matrix of all K candidate regressors
-#' @param K total number of regressors
-#' @param M maximum number of regressors allowed in a model
-#' @param draws number of retained post-burn-in draws
-#' @param burn number of burn-in draws, discarded
-#' @param g_none TRUE when g = "None"
-#' @param g_val resolved numeric value of g
-#' @param HC TRUE for heteroscedasticity-consistent standard errors
-#' @return list with the visited-model matrix and chain diagnostics
-#' @keywords internal
-#' @noRd
 #' Resolve the initial model for an MC^3 chain
 #'
 #' Accepts the keywords "null", "random" and "full", a vector of regressor
@@ -171,6 +123,56 @@ mc3_start_model <- function(start, K, M) {
   incl
 }
 
+#' MC^3 sampler over a model space with at most M regressors
+#'
+#' Metropolis-Hastings random walk over models, in the manner of
+#' Madigan and York (1995). From the current model a neighbor is proposed by
+#' flipping one inclusion indicator, chosen uniformly at random among the
+#' moves the constraint allows.
+#'
+#' Under the restriction |g| <= M the neighborhood of a model of size r is
+#'
+#' ```
+#'   r <  M : (K - r) additions + r deletions = K neighbors
+#'   r == M : no additions,       M deletions = M neighbors
+#' ```
+#'
+#' so its size is not constant and the proposal is NOT symmetric. Writing
+#' q(g' | g) = 1 / |nbd(g)|, the Metropolis-Hastings ratio carries the factor
+#' |nbd(g)| / |nbd(g')| and the acceptance probability is
+#'
+#' ```
+#'   min{ 1, (p(y|g') p(g')) / (p(y|g) p(g)) * |nbd(g)| / |nbd(g')| }
+#' ```
+#'
+#' Dropping that factor does not produce an error, it silently changes the
+#' target: the uncorrected chain converges to a distribution proportional to
+#' p(g | y) * |nbd(g)| rather than to p(g | y). Because boundary models (those
+#' of size exactly M) have the SMALLER neighborhood, they end up
+#' under-weighted by a factor of M / K, biasing inference towards smaller
+#' models. When M = K every model has exactly K neighbors, the factor is 1,
+#' and this reduces to the textbook symmetric random walk.
+#'
+#' The chain targets the posterior under a UNIFORM prior over the admissible
+#' models, i.e. proportional to the marginal likelihood alone. Model priors are
+#' applied afterwards in bma(), which renormalizes over the visited models.
+#' The binomial model prior with EMS = K/2 is exactly uniform over models, so
+#' for the default EMS the reweighting is exact.
+#'
+#' @param y response, as a one-column matrix
+#' @param x matrix of all K candidate regressors
+#' @param K total number of regressors
+#' @param M maximum number of regressors allowed in a model
+#' @param draws number of retained post-burn-in draws
+#' @param burn number of burn-in draws, discarded
+#' @param g_none TRUE when g = "None"
+#' @param g_val resolved numeric value of g
+#' @param HC TRUE for heteroscedasticity-consistent standard errors
+#' @param start starting model, resolved by mc3_start_model()
+#' @param swap proportion of proposals that are swap moves
+#' @return list with the visited-model matrix and chain diagnostics
+#' @keywords internal
+#' @noRd
 mc3_sample <- function(y, x, K, M, draws, burn, g_none, g_val, HC,
                        start = NULL, swap = 0.5) {
 
